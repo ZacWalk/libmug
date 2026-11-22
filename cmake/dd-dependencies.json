@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "dependencies": {
+    "highway": {
+      "url": "https://github.com/google/highway/archive/refs/tags/1.4.0.tar.gz",
+      "sha256": "e72241ac9524bb653ae52ced768b508045d4438726a303f10181a38f764a453c",
+      "method": "application"
+    },
+    "facedetection": {
+      "url": "https://github.com/ShiqiYu/libfacedetection/archive/acf7b254121927e7dced30e233a2e03119f28ea2.tar.gz",
+      "sha256": "40c3a642922a8d0220a68527772e3346fddcd3c5fa03b8a4613db93a4e22e9bf",
+      "method": "application"
+    },
+    "sface": {
+      "url": "https://media.githubusercontent.com/media/opencv/opencv_zoo/ba91a3b91d00d76e86540d4013f944bd6b514e39/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+      "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+      "method": "application"
+    },
+    "stb": {
+      "url": "https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz",
+      "sha256": "87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9",
+      "method": "application"
+    }
+  }
+}

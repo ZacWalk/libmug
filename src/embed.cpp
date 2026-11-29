@@ -177,12 +177,13 @@ namespace libmug
 			return net;
 		}
 
-		// A crop pixel's colour, red, green and blue, at stored pixel (x, y), or nothing past the picture.
+		// A crop pixel's colour, red, green and blue, at stored pixel (x, y), or nothing past the picture. An NV12
+		// view's chroma plane is named, as with_chroma names it.
 		bool pixel_rgb(const image_view& image, const int x, const int y, std::array<double, 3>& rgb)
 		{
 			if (x < 0 || y < 0 || x >= image.width || y >= image.height) return false;
 
-			if (image.format == pixel_format::bgrx8)
+			if (is_packed(image.format))
 			{
 				const auto* const p = image.pixels + static_cast<std::ptrdiff_t>(y) * image.stride + x * 4;
 				rgb = {static_cast<double>(p[2]), static_cast<double>(p[1]), static_cast<double>(p[0])};
@@ -212,14 +213,15 @@ namespace libmug
 		}
 	}
 
-	bool sample_crop(const image_view& image, const affine& to_crop, const double max_outside,
-	                 const std::span<std::uint8_t, crop_bytes> rgb)
+	result<void> sample_crop(const image_view& view, const affine& to_crop, const double max_outside,
+	                         const std::span<std::uint8_t, crop_bytes> rgb)
 	{
-		if (!image.valid()) return false;
+		if (!view.valid()) return error::invalid_view;
 
 		const auto from_crop = to_crop.invert();
-		if (!from_crop) return false;
+		if (!from_crop) return error::degenerate;
 
+		const auto image = with_chroma(view);
 		const auto last_x = image.width - 1;
 		const auto last_y = image.height - 1;
 		auto outside = 0;
@@ -233,7 +235,7 @@ namespace libmug
 				// Pixel centres at whole coordinates, as OpenCV places them, and black past the edge, as its constant
 				// border is.
 				const auto p = from_crop->apply({static_cast<double>(x), static_cast<double>(y)});
-				if (!std::isfinite(p.x) || !std::isfinite(p.y)) return false;
+				if (!std::isfinite(p.x) || !std::isfinite(p.y)) return error::degenerate;
 				if (p.x < 0.0 || p.y < 0.0 || p.x > last_x || p.y > last_y) ++outside;
 
 				const auto x0 = static_cast<int>(std::floor(p.x));
@@ -267,7 +269,8 @@ namespace libmug
 			}
 		}
 
-		return outside <= max_outside * crop_extent * crop_extent;
+		if (outside > max_outside * crop_extent * crop_extent) return error::outside;
+		return {};
 	}
 
 	struct face_embedder::state
@@ -291,13 +294,14 @@ namespace libmug
 
 	bool face_embedder::ready() const noexcept
 	{
-		return _state && network().ready;
+		return network().ready;
 	}
 
-	bool face_embedder::embed(const std::span<const std::uint8_t, crop_bytes> rgb, face_vector& result)
+	result<face_vector> face_embedder::embed(const std::span<const std::uint8_t, crop_bytes> rgb)
 	{
 		const auto& net = network();
-		if (!net.ready || !_state) return false;
+		if (!net.ready) return error::damaged_model;
+		if (!_state) _state = std::make_unique<state>();
 
 		auto& s = *_state;
 		const auto& first = net.layers.front();
@@ -389,27 +393,31 @@ namespace libmug
 		auto length = 0.0;
 		for (const auto v : s.values)
 		{
-			if (!std::isfinite(v)) return false;
+			if (!std::isfinite(v)) return error::not_finite;
 			length += static_cast<double>(v) * v;
 		}
 
-		if (!(length > 0.0) || !std::isfinite(length)) return false;
+		if (!(length > 0.0) || !std::isfinite(length)) return error::not_finite;
 
+		face_vector vector{};
 		const auto inverse = 1.0 / std::sqrt(length);
-		for (auto i = 0; i < vector_size; ++i) result[i] = static_cast<float>(s.values[i] * inverse);
-		return true;
+		for (auto i = 0; i < vector_size; ++i) vector[i] = static_cast<float>(s.values[i] * inverse);
+		return vector;
 	}
 
-	bool face_embedder::embed(const image_view& image, const landmarks& marks, const double max_outside,
-	                          face_vector& result)
+	result<face_vector> face_embedder::embed(const image_view& image, const landmarks& marks, const double max_outside)
 	{
-		if (!_state || !image.valid()) return false;
+		if (!image.valid()) return error::invalid_view;
+		if (!network().ready) return error::damaged_model;
+		if (!_state) _state = std::make_unique<state>();
 
 		const auto fit = template_fit(marks);
-		if (!fit) return false;
+		if (!fit) return fit.error();
 
 		const auto to_crop = fit->after(upright_map(image.width, image.height, image.orientation));
-		return sample_crop(image, to_crop, max_outside, _state->crop) && embed(_state->crop, result);
+		if (const auto sampled = sample_crop(image, to_crop, max_outside, _state->crop); !sampled)
+			return sampled.error();
+		return embed(_state->crop);
 	}
 
 	std::uint32_t model_id() noexcept

@@ -33,11 +33,17 @@ namespace
 		return static_cast<float>(sum);
 	}
 
+	std::optional<face_vector> embed(face_embedder& embedder, const image_view& view)
+	{
+		// NOLINTNEXTLINE(clang-analyzer-cplusplus.Move): one test embeds with an embedder moved from, on purpose
+		const auto v = embedder.embed(view, wave_face, max_outside);
+		if (!v) return {};
+		return *v;
+	}
+
 	std::optional<face_vector> embed(face_embedder& embedder, const pictures::picture& p)
 	{
-		face_vector v{};
-		if (!embedder.embed(p.view(), wave_face, max_outside, v)) return {};
-		return v;
+		return embed(embedder, p.view());
 	}
 
 	std::array<std::uint8_t, crop_bytes> crop_of(const pictures::picture& p)
@@ -45,7 +51,8 @@ namespace
 		std::array<std::uint8_t, crop_bytes> crop{};
 		const auto fit = template_fit(wave_face);
 		const auto view = p.view();
-		if (fit) sample_crop(view, fit->after(upright_map(view.width, view.height, view.orientation)), 1.0, crop);
+		if (fit)
+			CHECK(sample_crop(view, fit->after(upright_map(view.width, view.height, view.orientation)), 1.0, crop));
 		return crop;
 	}
 }
@@ -160,9 +167,8 @@ TEST("Should refuse a face that lies past the picture")
 	auto outside = wave_face;
 	for (auto& p : outside) p.x -= 250.0;
 
-	face_vector v{};
-	CHECK(!embedder.embed(picture.view(), outside, max_outside, v));
-	CHECK(embedder.embed(picture.view(), outside, 1.0, v));
+	CHECK(embedder.embed(picture.view(), outside, max_outside).error() == error::outside);
+	CHECK(embedder.embed(picture.view(), outside, 1.0));
 
 	// Black past the edge, as OpenCV's constant border is.
 	std::array<std::uint8_t, crop_bytes> crop{};
@@ -171,5 +177,32 @@ TEST("Should refuse a face that lies past the picture")
 	if (fit) CHECK(sample_crop(picture.view(), *fit, 1.0, crop));
 	CHECK(crop[0] == 0 && crop[1] == 0 && crop[2] == 0);
 
-	CHECK(!embedder.embed(image_view{}, wave_face, max_outside, v));
+	CHECK(embedder.embed(image_view{}, wave_face, max_outside).error() == error::invalid_view);
+
+	const landmarks together{point{10.0, 10.0}, point{10.0, 10.0}, point{10.0, 10.0}, point{10.0, 10.0},
+	                         point{10.0, 10.0}};
+	CHECK(embedder.embed(picture.view(), together, max_outside).error() == error::degenerate);
+	CHECK(sample_crop(picture.view(), affine{{1.0, 2.0, 0.0, 2.0, 4.0, 0.0}}, 1.0, crop).error() == error::degenerate);
+}
+
+TEST("Should embed bgra8 as bgrx8, and with an embedder moved from")
+{
+	face_embedder embedder;
+	auto picture = pictures::wave();
+	const auto expected = embed(embedder, picture);
+	CHECK(expected.has_value());
+	if (!expected) return;
+
+	for (std::size_t i = 3; i < picture.pixels.size(); i += 4) picture.pixels[i] = static_cast<std::uint8_t>(i * 7);
+	auto bgra = picture.view();
+	bgra.format = pixel_format::bgra8;
+	const auto from_bgra = embed(embedder, bgra);
+	CHECK(from_bgra.has_value());
+	if (from_bgra) CHECK(*from_bgra == *expected);
+
+	face_embedder moved(std::move(embedder));
+	const auto from_moved = embed(moved, picture);
+	CHECK(from_moved.has_value() && *from_moved == *expected);
+	const auto from_emptied = embed(embedder, picture); // NOLINT(bugprone-use-after-move)
+	CHECK(from_emptied.has_value() && *from_emptied == *expected);
 }

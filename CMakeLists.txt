@@ -47,6 +47,7 @@ include(cmake/models.cmake)
 add_library(libmug STATIC
     include/libmug/detect.h
     include/libmug/image.h
+    include/libmug/result.h
     src/blob.cpp
     src/blob.h
     src/detect.cpp
@@ -55,16 +56,22 @@ add_library(libmug STATIC
     src/kernels.h
     src/memory.h
     src/network.h
+    src/result.cpp
     ${LIBMUG_MODEL_SOURCES}
 )
 add_library(libmug::libmug ALIAS libmug)
+
+# libmug/version.h, from the project's version and options, beside the public headers.
+set(LIBMUG_HAS_RECOGNITION ${LIBMUG_RECOGNITION})
+configure_file(cmake/version.h.in "${CMAKE_CURRENT_BINARY_DIR}/include/libmug/version.h" @ONLY)
+target_sources(libmug PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include/libmug/version.h")
 
 if(LIBMUG_RECOGNITION)
     target_sources(libmug PRIVATE include/libmug/embed.h src/embed.cpp)
 endif()
 
 target_compile_features(libmug PUBLIC cxx_std_20)
-target_include_directories(libmug PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(libmug PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/include")
 # Highway's foreach_target.h includes kernels.cpp again by the name HWY_TARGET_INCLUDE gives, which a compiler finds
 # through the include path, not beside the file.
 target_include_directories(libmug PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

@@ -1,0 +1,62 @@
+cff-version: 1.2.0
+title: "libmug"
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+authors:
+  - given-names: "Zac"
+    family-names: "Walker"
+    alias: "ZacWalk"
+    website: "https://github.com/ZacWalk"
+repository-code: "https://github.com/ZacWalk/libmug"
+abstract: >-
+  libmug is a C++20 library that finds the faces in a picture and makes each one
+  a vector that two faces of one person share. It reads the pixels an
+  application has already decoded, where they lie, and runs two networks on its
+  own SIMD kernels: YuNet, libfacedetection's detector, and SFace, the OpenCV
+  Zoo's recogniser.
+keywords:
+  - "face detection"
+  - "face recognition"
+  - "SIMD"
+  - "YuNet"
+  - "SFace"
+  - "C++20"
+license: MIT
+references:
+  - type: article
+    title: "YuNet: A Tiny Millisecond-level Face Detector"
+    authors:
+      - family-names: "Wu"
+        given-names: "Wei"
+      - family-names: "Peng"
+        given-names: "Hanyang"
+      - family-names: "Yu"
+        given-names: "Shiqi"
+    journal: "Machine Intelligence Research"
+    volume: 20
+    issue: "5"
+    start: 656
+    end: 665
+    year: 2023
+    doi: "10.1007/s11633-023-1423-y"
+  - type: article
+    title: "SFace: Sigmoid-Constrained Hypersphere Loss for Robust Face Recognition"
+    authors:
+      - family-names: "Zhong"
+        given-names: "Yaoyao"
+      - family-names: "Deng"
+        given-names: "Weihong"
+      - family-names: "Hu"
+        given-names: "Jiani"
+      - family-names: "Zhao"
+        given-names: "Dongyue"
+      - family-names: "Li"
+        given-names: "Xian"
+      - family-names: "Wen"
+        given-names: "Dongchao"
+    journal: "IEEE Transactions on Image Processing"
+    volume: 30
+    start: 2587
+    end: 2598
+    year: 2021
+    doi: "10.1109/TIP.2020.3048632"

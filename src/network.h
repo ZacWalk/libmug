@@ -31,9 +31,18 @@ namespace libmug::models
 
 namespace libmug::detail
 {
-	bool reduce_luma(const image_view& image, int width, int height, std::vector<std::uint8_t>& plane,
-	                 std::vector<std::uint8_t>& row_luma, std::vector<std::uint16_t>& accumulated,
-	                 std::vector<std::uint8_t>& reduced);
+	// Four bytes a pixel, blue first: bgrx8, and bgra8, read alike.
+	constexpr bool is_packed(const pixel_format format) noexcept
+	{
+		return format == pixel_format::bgrx8 || format == pixel_format::bgra8;
+	}
+
+	// A view whose nv12 chroma plane is named: where the caller left it null, the plane that follows the luma.
+	image_view with_chroma(const image_view& image) noexcept;
+
+	result<void> reduce_luma(const image_view& image, int width, int height, std::vector<std::uint8_t>& plane,
+	                         std::vector<std::uint8_t>& row_luma, std::vector<std::uint16_t>& accumulated,
+	                         std::vector<std::uint8_t>& reduced);
 
 	constexpr std::size_t round_up(const std::size_t n, const std::size_t to) noexcept
 	{

@@ -13,7 +13,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # dd runs on x64 hosts alone, so the ARM64 legs skip its toolchain check and its test, and build
+        # and test the same presets with CMake and CTest - on Windows in MSVC's native ARM64 environment.
+        # ubuntu-26.04-arm runs the Ubuntu that ubuntu-latest does, so both Linux legs build with one GCC.
+        os: [windows-latest, ubuntu-latest, windows-11-arm, ubuntu-26.04-arm]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -33,14 +36,39 @@ jobs:
       - name: Validate pinned CMake dependency declarations
         run: pwsh -NoProfile -File dd.ps1 dep install --non-interactive
       - name: Check native toolchain
+        if: runner.arch == 'X64'
         run: pwsh -NoProfile -File dd.ps1 doctor --non-interactive
       - name: Build and test Release and Debug
+        if: runner.arch == 'X64'
         run: pwsh -NoProfile -File dd.ps1 test --non-interactive
+      - name: Enter the ARM64 MSVC environment
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: arm64
+      - name: Build and test Release and Debug with CMake and CTest
+        if: runner.arch == 'ARM64'
+        # What dd test runs - each configuration's presets, then CTest with its arguments - going on to
+        # Debug when Release fails, as dd does.
+        run: |
+          # x64 binaries would pass here too, emulated: insist that MSVC targets ARM64.
+          if ($IsWindows -and $env:VSCMD_ARG_TGT_ARCH -ne 'arm64') {
+            throw "MSVC targets '$env:VSCMD_ARG_TGT_ARCH', not arm64."
+          }
+          $platform = if ($IsWindows) { 'windows' } else { 'linux' }
+          $failed = @()
+          foreach ($config in 'release', 'debug') {
+            cmake --preset "$platform-$config"
+            if (-not $LASTEXITCODE) { cmake --build --preset "$platform-$config" --parallel ([Environment]::ProcessorCount) -- -k 0 }
+            if (-not $LASTEXITCODE) { ctest --preset "$platform-$config" --output-on-failure --no-tests=error --timeout 120 }
+            if ($LASTEXITCODE) { $failed += $config }
+          }
+          if ($failed) { throw "Build or test failed: $($failed -join ', ')" }
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: libmug-${{ runner.os }}-diagnostics
+          name: libmug-${{ runner.os }}${{ runner.arch == 'ARM64' && '-ARM64' || '' }}-diagnostics
           path: |
             tmp/**/dd-logs/*.log
             tmp/**/dd-ctest-*.xml

@@ -404,16 +404,17 @@ namespace libmug
 	face_detector::face_detector(face_detector&&) noexcept = default;
 	face_detector& face_detector::operator=(face_detector&&) noexcept = default;
 
-	face_set face_detector::detect(const image_view& image, const detect_options& options)
+	result<face_set> face_detector::detect(const image_view& image, const detect_options& options)
 	{
-		face_set result;
-		if (!image.valid() || !_state) return result;
+		if (!image.valid()) return error::invalid_view;
 
 		const auto& net = network();
-		if (!net.ready) return result;
+		if (!net.ready) return error::damaged_model;
+		if (!_state) _state = std::make_unique<state>();
 
+		face_set found;
 		auto& s = *_state;
-		result.shown = upright_extent(image.width, image.height, image.orientation);
+		found.shown = upright_extent(image.width, image.height, image.orientation);
 
 		auto width = image.width;
 		auto height = image.height;
@@ -424,24 +425,28 @@ namespace libmug
 			height = std::max(1, static_cast<int>(image.height * ratio));
 		}
 
-		if (!detail::reduce_luma(image, width, height, s.stored, s.row_luma, s.accumulated, s.reduced)) return result;
+		if (const auto reduced = detail::reduce_luma(image, width, height, s.stored, s.row_luma, s.accumulated,
+		                                             s.reduced);
+		    !reduced)
+			return reduced.error();
 
-		// Turned once the plane is small: the network finds upright faces.
+		// Turned once the plane is small: the network finds upright faces. An orientation outside 1 to 8 is upright.
 		const auto input = upright_extent(width, height, image.orientation);
 		const auto* plane = s.stored.data();
-		if (image.orientation != orientation::top_left)
+		if (image.orientation >= orientation::top_right && image.orientation <= orientation::left_bottom)
 		{
-			if (!orient_plane(s.stored, width, height, image.orientation, s.upright)) return result;
+			if (const auto turned = orient_plane(s.stored, width, height, image.orientation, s.upright); !turned)
+				return turned.error();
 			plane = s.upright.data();
 		}
 
 		s.forward(net, plane, input.height, input.width);
 		s.select(options.confidence);
 
-		const auto scale_x = static_cast<double>(result.shown.width) / input.width;
-		const auto scale_y = static_cast<double>(result.shown.height) / input.height;
-		const auto min_edge = std::min(result.shown.width, result.shown.height) * options.min_face_edge;
-		result.faces.reserve(s.selected.size());
+		const auto scale_x = static_cast<double>(found.shown.width) / input.width;
+		const auto scale_y = static_cast<double>(found.shown.height) / input.height;
+		const auto min_edge = std::min(found.shown.width, found.shown.height) * options.min_face_edge;
+		found.faces.reserve(s.selected.size());
 
 		for (const auto& k : s.selected)
 		{
@@ -452,11 +457,11 @@ namespace libmug
 
 			for (auto m = 0; m < landmark_count; ++m)
 				f.marks[m] = {k.marks[m * 2] * scale_x, k.marks[m * 2 + 1] * scale_y};
-			result.faces.push_back(f);
+			found.faces.push_back(f);
 		}
 
-		order_faces(result.faces);
-		return result;
+		order_faces(found.faces);
+		return found;
 	}
 
 	void order_faces(std::vector<face>& faces)
@@ -484,7 +489,7 @@ namespace libmug
 		});
 	}
 
-	std::optional<affine> template_fit(const landmarks& marks)
+	result<affine> template_fit(const landmarks& marks)
 	{
 		// SFace's reference landmarks in its 112-pixel crop - ArcFace's - and their mean as OpenCV's
 		// FaceRecognizerSF rounds it, which its fit carries the landmarks' mean onto.
@@ -517,7 +522,7 @@ namespace libmug
 			spread += px * px + py * py;
 		}
 
-		if (!(spread > 0.0) || !std::isfinite(spread)) return {};
+		if (!(spread > 0.0) || !std::isfinite(spread)) return error::degenerate;
 
 		const auto a = along / spread;
 		const auto b = across / spread;

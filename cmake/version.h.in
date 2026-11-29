@@ -1,0 +1,17 @@
+// This file is part of libmug.
+// Copyright 2026  Zac Walker
+// SPDX-License-Identifier: MIT
+
+// Purpose: The version of libmug an application is built against, and what this build of it holds. Generated
+// from CMakeLists.txt's project() and options each time the build is configured: edit those, not this.
+
+#pragma once
+
+#define LIBMUG_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define LIBMUG_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define LIBMUG_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define LIBMUG_VERSION_STRING "@PROJECT_VERSION@"
+
+// 1 where the build holds recognition - SFace's weights, the embedder and libmug/embed.h - and 0 where it was built
+// with LIBMUG_RECOGNITION off, for detection alone.
+#cmakedefine01 LIBMUG_HAS_RECOGNITION

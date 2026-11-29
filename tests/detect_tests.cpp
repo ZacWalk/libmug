@@ -110,7 +110,7 @@ TEST("Should find what libfacedetection finds in a grey picture")
 		// libfacedetection reports a face of any size.
 		auto options = whole(50);
 		options.min_face_edge = 0.0;
-		const auto found = detector.detect(pictures::as_gray(*picture).view(), options);
+		const auto found = *detector.detect(pictures::as_gray(*picture).view(), options);
 		CHECK(!references.empty());
 		CHECK_EQ(found.faces.size(), references.size());
 
@@ -167,7 +167,7 @@ TEST("Should find from luma the faces libfacedetection finds in colour")
 			                                 static_cast<double>(r[3]), static_cast<double>(r[4])}});
 		}
 
-		const auto found = detector.detect(picture->view());
+		const auto found = *detector.detect(picture->view());
 		const auto matching = [](const rect& box, const auto& candidates)
 		{
 			return std::ranges::find_if(candidates,
@@ -193,7 +193,7 @@ TEST("Should find the face in a portrait")
 	if (!portrait) return;
 
 	face_detector detector;
-	const auto found = detector.detect(portrait->view());
+	const auto found = *detector.detect(portrait->view());
 	CHECK(found.shown == (extent{240, 320}));
 	CHECK_EQ(found.faces.size(), std::size_t{1});
 	if (found.faces.size() != 1) return;
@@ -213,11 +213,11 @@ TEST("Should find the face in a portrait")
 	// Both floors decide what is reported.
 	detect_options sure;
 	sure.confidence = f.confidence + 1;
-	CHECK(detector.detect(portrait->view(), sure).faces.empty());
+	CHECK(detector.detect(portrait->view(), sure)->faces.empty());
 
 	detect_options large;
 	large.min_face_edge = f.bounds.width / found.shown.width + 0.05;
-	CHECK(detector.detect(portrait->view(), large).faces.empty());
+	CHECK(detector.detect(portrait->view(), large)->faces.empty());
 }
 
 TEST("Should find every face in a group photograph, once each, in order")
@@ -227,7 +227,7 @@ TEST("Should find every face in a group photograph, once each, in order")
 	if (!group) return;
 
 	face_detector detector;
-	const auto found = detector.detect(group->view());
+	const auto found = *detector.detect(group->view());
 
 	// Eleven faces, each found with confidence near 90. The next candidate scores near 30, so neither side of the
 	// floor is close.
@@ -254,7 +254,7 @@ TEST("Should find faces alike whatever the picture's orientation")
 	if (!upright) return;
 
 	face_detector detector;
-	const auto expected = detector.detect(upright->view());
+	const auto expected = *detector.detect(upright->view());
 	CHECK_EQ(expected.faces.size(), std::size_t{1});
 
 	for (auto o = static_cast<int>(orientation::top_right); o <= static_cast<int>(orientation::left_bottom); ++o)
@@ -263,7 +263,7 @@ TEST("Should find faces alike whatever the picture's orientation")
 		CHECK_EQ(stored.width == upright->height, swaps_axes(stored.orientation));
 
 		// Nothing is resampled at this size, so the network reads the same plane and answers the same.
-		check_same_faces(expected, detector.detect(stored.view()), 1e-6);
+		check_same_faces(expected, *detector.detect(stored.view()), 1e-6);
 	}
 }
 
@@ -274,11 +274,11 @@ TEST("Should find faces alike in NV12, gray and packed pictures")
 	if (!group) return;
 
 	face_detector detector;
-	const auto from_packed = detector.detect(group->view());
+	const auto from_packed = *detector.detect(group->view());
 
 	// A gray picture of the packed one's luma is the same plane; NV12's luma differs from it by rounding.
-	check_same_faces(from_packed, detector.detect(pictures::as_gray(*group).view()), 1e-9);
-	check_same_faces(from_packed, detector.detect(pictures::as_nv12(*group).view()), 0.5);
+	check_same_faces(from_packed, *detector.detect(pictures::as_gray(*group).view()), 1e-9);
+	check_same_faces(from_packed, *detector.detect(pictures::as_nv12(*group).view()), 0.5);
 }
 
 TEST("Should find faces in a picture larger than the detector reads")
@@ -288,13 +288,13 @@ TEST("Should find faces in a picture larger than the detector reads")
 	if (!group) return;
 
 	face_detector detector;
-	const auto full = detector.detect(group->view(), whole());
+	const auto full = *detector.detect(group->view(), whole());
 
 	// The detector reads a plane whose long edge is 320 here, so every box it finds is scaled back to the
 	// picture's own size.
 	detect_options bounded;
 	bounded.edge = 320;
-	const auto reduced = detector.detect(group->view(), bounded);
+	const auto reduced = *detector.detect(group->view(), bounded);
 	CHECK(reduced.shown == full.shown);
 	CHECK_EQ(reduced.faces.size(), full.faces.size());
 
@@ -308,7 +308,7 @@ TEST("Should find faces in a picture larger than the detector reads")
 	// Reduced while still on its side and turned after, a stored quarter turn reads as nearly the same plane as
 	// the upright picture.
 	const auto stored = pictures::stored_turned(*group, orientation::right_top);
-	check_same_faces(reduced, detector.detect(stored.view(), bounded), 1.5);
+	check_same_faces(reduced, *detector.detect(stored.view(), bounded), 1.5);
 }
 
 TEST("Should find no face where there is none")
@@ -330,11 +330,51 @@ TEST("Should find no face where there is none")
 	}
 
 	face_detector detector;
-	CHECK(detector.detect(gradient.view()).faces.empty());
+	CHECK(detector.detect(gradient.view())->faces.empty());
 
+	// A view with no picture in it is not a picture without faces: the detector says which it was given.
 	const auto nothing = detector.detect(image_view{});
-	CHECK(nothing.faces.empty());
-	CHECK(nothing.shown == (extent{0, 0}));
+	CHECK(nothing.error() == error::invalid_view);
+	CHECK(nothing->faces.empty());
+	CHECK(nothing->shown == (extent{0, 0}));
+}
+
+TEST("Should find faces alike in bgra8, in one NV12 block, and with a detector moved from")
+{
+	const auto group = pictures::sample("test2.jpg");
+	CHECK(group.has_value());
+	if (!group) return;
+
+	face_detector detector;
+	const auto from_packed = *detector.detect(group->view());
+
+	// bgra8 is read as bgrx8 is, whatever its alpha.
+	auto with_alpha = *group;
+	for (std::size_t i = 3; i < with_alpha.pixels.size(); i += 4) with_alpha.pixels[i] = static_cast<std::uint8_t>(i);
+	auto bgra = with_alpha.view();
+	bgra.format = pixel_format::bgra8;
+	check_same_faces(from_packed, *detector.detect(bgra), 1e-9);
+
+	// The chroma plane named, or following the luma as one block holds it, reads alike.
+	const auto nv12 = pictures::as_nv12(*group);
+	const auto stride = (static_cast<std::size_t>(nv12.width) + 1) / 2 * 2;
+	std::vector<std::uint8_t> block(stride * static_cast<std::size_t>(nv12.height + (nv12.height + 1) / 2));
+	for (auto y = 0; y < nv12.height; ++y)
+		std::copy_n(nv12.pixels.data() + static_cast<std::size_t>(y) * nv12.width, nv12.width,
+		            block.data() + static_cast<std::size_t>(y) * stride);
+	std::ranges::copy(nv12.chroma, block.begin() + static_cast<std::ptrdiff_t>(stride) * nv12.height);
+	auto followed = nv12.view();
+	followed.pixels = block.data();
+	followed.stride = static_cast<std::ptrdiff_t>(stride);
+	followed.chroma = nullptr;
+	followed.chroma_stride = 0;
+	check_same_faces(*detector.detect(nv12.view()), *detector.detect(followed), 1e-12);
+
+	// A detector moved from is as one newly made.
+	face_detector moved(std::move(detector));
+	check_same_faces(from_packed, *moved.detect(group->view()), 1e-9);
+	// NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move): used after the move on purpose
+	check_same_faces(from_packed, *detector.detect(group->view()), 1e-9);
 }
 
 TEST("Should order faces stably, whatever order they arrive in")
@@ -392,5 +432,5 @@ TEST("Should fit landmarks onto SFace's template")
 
 	const landmarks together{point{10.0, 10.0}, point{10.0, 10.0}, point{10.0, 10.0}, point{10.0, 10.0},
 	                         point{10.0, 10.0}};
-	CHECK(!template_fit(together).has_value());
+	CHECK(template_fit(together).error() == error::degenerate);
 }

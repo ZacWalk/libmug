@@ -63,8 +63,69 @@ TEST("Should reduce luminance alike from packed and gray pictures, at odd extent
 	CHECK_EQ(static_cast<int>(half[0]), ((g[0] + g[64] + 1) / 2 + (g[1] + g[65] + 1) / 2 + 1) / 2);
 
 	std::vector<std::uint8_t> refused;
-	CHECK(!reduce_luma(gray.view(), 65, 32, refused));
-	CHECK(!reduce_luma(image_view{}, 1, 1, refused));
+	CHECK(reduce_luma(gray.view(), 65, 32, refused).error() == error::invalid_argument);
+	CHECK(reduce_luma(gray.view(), 0, 32, refused).error() == error::invalid_argument);
+	CHECK(reduce_luma(image_view{}, 1, 1, refused).error() == error::invalid_view);
+}
+
+TEST("Should read bgra8 as bgrx8, whatever its alpha")
+{
+	auto [packed, gray] = noise(24, 16);
+	std::vector<std::uint8_t> from_bgrx;
+	CHECK(reduce_luma(packed.view(), 12, 8, from_bgrx));
+
+	auto seed = 7u;
+	for (std::size_t i = 3; i < packed.pixels.size(); i += 4)
+	{
+		seed = seed * 1664525u + 1013904223u;
+		packed.pixels[i] = static_cast<std::uint8_t>(seed >> 24);
+	}
+
+	auto view = packed.view();
+	view.format = pixel_format::bgra8;
+	CHECK(view.valid());
+	std::vector<std::uint8_t> from_bgra;
+	CHECK(reduce_luma(view, 12, 8, from_bgra));
+	CHECK(from_bgra == from_bgrx);
+
+	const auto part = view.part(5, 3, 4, 4);
+	CHECK(part.pixels == packed.pixels.data() + 3 * 24 * 4 + 5 * 4);
+}
+
+TEST("Should find an NV12 chroma plane that follows the luma when none is named")
+{
+	// One block of NV12, as a decoder or a video surface holds it: the chroma rows straight after the luma rows, at
+	// the luma's stride.
+	const auto [packed, gray] = noise(10, 8);
+	const auto nv12 = pictures::as_nv12(packed);
+	std::vector<std::uint8_t> block(nv12.pixels);
+	block.insert(block.end(), nv12.chroma.begin(), nv12.chroma.end());
+
+	auto followed = nv12.view();
+	followed.pixels = block.data();
+	followed.chroma = nullptr;
+	followed.chroma_stride = 0;
+	CHECK(followed.valid());
+
+	// Named or followed, the planes read alike.
+	std::vector<std::uint8_t> named_luma;
+	std::vector<std::uint8_t> followed_luma;
+	CHECK(reduce_luma(nv12.view(), 5, 4, named_luma));
+	CHECK(reduce_luma(followed, 5, 4, followed_luma));
+	CHECK(named_luma == followed_luma);
+
+	// A part names the plane it reads: the whole picture's follows its luma, the part's does not.
+	const auto planar = followed.part(3, 3, 4, 4);
+	CHECK(planar.valid());
+	CHECK(planar.chroma == block.data() + 10 * 8 + 1 * 10 + 2);
+	CHECK_EQ(planar.chroma_stride, static_cast<std::ptrdiff_t>(10));
+
+	// A stride too short for the chroma rows leaves no room for a plane to follow.
+	auto narrow = gray.view();
+	narrow.format = pixel_format::nv12;
+	narrow.width = 9;
+	narrow.stride = 9;
+	CHECK(!narrow.valid());
 }
 
 TEST("Should read limited range luma at full range")
@@ -138,7 +199,8 @@ TEST("Should turn a plane as each orientation shows it")
 	}
 
 	std::vector<std::uint8_t> refused;
-	CHECK(!orient_plane(std::span(stored).first(5), 3, 2, orientation::right_top, refused));
+	CHECK(orient_plane(std::span(stored).first(5), 3, 2, orientation::right_top, refused).error() ==
+	      error::invalid_argument);
 }
 
 TEST("Should map, combine and invert affine maps")
@@ -163,7 +225,7 @@ TEST("Should map, combine and invert affine maps")
 	CHECK_NEAR(r.y, 20.0, 1e-9);
 
 	const affine flat{{1.0, 2.0, 0.0, 2.0, 4.0, 0.0}};
-	CHECK(!flat.invert().has_value());
+	CHECK(flat.invert().error() == error::degenerate);
 }
 
 TEST("Should view part of a picture, NV12 from even coordinates")

@@ -15,15 +15,34 @@
 
 namespace libmug
 {
+	namespace detail
+	{
+		image_view with_chroma(const image_view& image) noexcept
+		{
+			image_view result = image;
+			if (image.format == pixel_format::nv12 && !image.chroma && image.pixels)
+			{
+				result.chroma = image.pixels + static_cast<std::ptrdiff_t>(image.height) * image.stride;
+				result.chroma_stride = image.stride;
+			}
+			return result;
+		}
+	}
+
 	bool image_view::valid() const noexcept
 	{
 		if (!pixels || width <= 0 || height <= 0) return false;
 
 		switch (format)
 		{
-		case pixel_format::bgrx8: return stride >= static_cast<std::ptrdiff_t>(width) * 4;
+		case pixel_format::bgrx8:
+		case pixel_format::bgra8: return stride >= static_cast<std::ptrdiff_t>(width) * 4;
 		case pixel_format::gray8: return stride >= width;
-		case pixel_format::nv12: return stride >= width && chroma && chroma_stride >= ((width + 1) / 2) * 2;
+		case pixel_format::nv12:
+		{
+			const auto planes = detail::with_chroma(*this);
+			return stride >= width && planes.chroma && planes.chroma_stride >= ((width + 1) / 2) * 2;
+		}
 		}
 
 		return false;
@@ -44,7 +63,9 @@ namespace libmug
 		const auto right = std::clamp(x + part_width, left, width);
 		const auto bottom = std::clamp(y + part_height, top, height);
 
-		image_view result = *this;
+		// The chroma plane is named before the picture is cut: one that followed the whole picture's luma does not
+		// follow the part's.
+		image_view result = detail::with_chroma(*this);
 		result.width = right - left;
 		result.height = bottom - top;
 
@@ -57,11 +78,11 @@ namespace libmug
 			return result;
 		}
 
-		const auto bytes_per_pixel = format == pixel_format::bgrx8 ? 4 : 1;
+		const auto bytes_per_pixel = detail::is_packed(format) ? 4 : 1;
 		result.pixels = pixels + static_cast<std::ptrdiff_t>(top) * stride +
 		                static_cast<std::ptrdiff_t>(left) * bytes_per_pixel;
-		if (format == pixel_format::nv12)
-			result.chroma = chroma + static_cast<std::ptrdiff_t>(top / 2) * chroma_stride + left;
+		if (format == pixel_format::nv12 && result.chroma)
+			result.chroma = result.chroma + static_cast<std::ptrdiff_t>(top / 2) * result.chroma_stride + left;
 		return result;
 	}
 
@@ -73,10 +94,10 @@ namespace libmug
 		         a[3] * b[0] + a[4] * b[3], a[3] * b[1] + a[4] * b[4], a[3] * b[2] + a[4] * b[5] + a[5]}};
 	}
 
-	std::optional<affine> affine::invert() const noexcept
+	result<affine> affine::invert() const noexcept
 	{
 		const auto det = m[0] * m[4] - m[1] * m[3];
-		if (!std::isfinite(det) || std::abs(det) < 1e-12) return {};
+		if (!std::isfinite(det) || std::abs(det) < 1e-12) return error::degenerate;
 		const auto a = m[4] / det;
 		const auto b = -m[1] / det;
 		const auto d = -m[3] / det;
@@ -109,10 +130,11 @@ namespace libmug
 		}
 	}
 
-	bool orient_plane(const std::span<const std::uint8_t> plane, const int width, const int height, const orientation o,
-	                  std::vector<std::uint8_t>& shown)
+	result<void> orient_plane(const std::span<const std::uint8_t> plane, const int width, const int height,
+	                          const orientation o, std::vector<std::uint8_t>& shown)
 	{
-		if (width <= 0 || height <= 0 || plane.size() < static_cast<std::size_t>(width) * height) return false;
+		if (width <= 0 || height <= 0 || plane.size() < static_cast<std::size_t>(width) * height)
+			return error::invalid_argument;
 
 		// Where stored pixel (x, y) is shown: upright x = ax x + bx y + cx, upright y = ay x + by y + cy.
 		struct mapping
@@ -153,7 +175,7 @@ namespace libmug
 			}
 		}
 
-		return true;
+		return {};
 	}
 
 	namespace detail
@@ -201,25 +223,27 @@ namespace libmug
 		// Luma reduced to width by height: each output row's source rows weighed and summed down the columns, then
 		// each output sample's columns across the row, each pass rounded to bytes. A packed row is weighed to luma
 		// as it is read.
-		bool reduce_luma(const image_view& image, const int width, const int height, std::vector<std::uint8_t>& plane,
-		                 std::vector<std::uint8_t>& row_luma, std::vector<std::uint16_t>& accumulated,
-		                 std::vector<std::uint8_t>& reduced)
+		result<void> reduce_luma(const image_view& image, const int width, const int height,
+		                         std::vector<std::uint8_t>& plane, std::vector<std::uint8_t>& row_luma,
+		                         std::vector<std::uint16_t>& accumulated, std::vector<std::uint8_t>& reduced)
 		{
-			if (!image.valid() || width <= 0 || height <= 0 || width > image.width || height > image.height)
-				return false;
+			if (!image.valid()) return error::invalid_view;
+			if (width <= 0 || height <= 0 || width > image.width || height > image.height)
+				return error::invalid_argument;
 
+			const auto packed = is_packed(image.format);
 			const auto horizontal = area_spans(image.width, width);
 			const auto vertical = area_spans(image.height, height);
 			const auto source_width = static_cast<std::size_t>(image.width);
 			plane.resize(static_cast<std::size_t>(width) * height);
 			accumulated.resize(source_width);
 			reduced.resize(source_width);
-			if (image.format == pixel_format::bgrx8) row_luma.resize(source_width);
+			if (packed) row_luma.resize(source_width);
 
 			const auto source_row = [&](const int y) -> const std::uint8_t*
 			{
 				const auto* const row = image.pixels + static_cast<std::ptrdiff_t>(y) * image.stride;
-				if (image.format != pixel_format::bgrx8) return row;
+				if (!packed) return row;
 				bgrx_to_luma(row, source_width, row_luma.data());
 				return row_luma.data();
 			};
@@ -251,18 +275,19 @@ namespace libmug
 			}
 
 			// Video's 16 to 235 brought to 0 to 255, so one picture reads alike however it was coded.
-			if (image.limited_range && image.format != pixel_format::bgrx8)
+			if (image.limited_range && !packed)
 			{
 				for (auto& sample : plane)
 					sample = static_cast<std::uint8_t>(
 						std::clamp(((static_cast<int>(sample) - 16) * 255 + 109) / 219, 0, 255));
 			}
 
-			return true;
+			return {};
 		}
 	}
 
-	bool reduce_luma(const image_view& image, const int width, const int height, std::vector<std::uint8_t>& plane)
+	result<void> reduce_luma(const image_view& image, const int width, const int height,
+	                         std::vector<std::uint8_t>& plane)
 	{
 		std::vector<std::uint8_t> row_luma;
 		std::vector<std::uint16_t> accumulated;

@@ -6,14 +6,19 @@
 // luminance - as boxes, five landmarks and a confidence each, in the upright space the picture is shown in, in an
 // order that does not depend on the network's scores; and the similarity that aligns a face's landmarks on the
 // template recognition crops faces to, which a build without recognition keeps.
+//
+// Threads: a detector holds the buffers its calls reuse, so it serves one thread at a time; give each thread its
+// own. Detectors on different threads run at once: they share YuNet's weights, read once - safely, whichever thread
+// detects first - and never changed after. What detect() answers is the caller's: it points into nothing of the
+// detector's or the view's.
 
 #pragma once
 
 #include "libmug/image.h"
+#include "libmug/result.h"
 
 #include <array>
 #include <memory>
-#include <optional>
 #include <vector>
 
 namespace libmug
@@ -46,15 +51,15 @@ namespace libmug
 	{
 		// The least confidence, from 0 to 100, a face is reported with.
 		int confidence = 70;
-		// The long edge of the luminance the network reads; a larger picture is reduced to it first. The network's
-		// time is in proportion to the plane's pixels, and the smallest face it finds grows as the plane shrinks.
+		// The long edge of the luminance the network reads; a larger picture is reduced to it first, and 0 or less
+		// reads it whole. The network's time is in proportion to the plane's pixels, and the smallest face it finds
+		// grows as the plane shrinks.
 		int edge = 640;
 		// The narrowest and shortest face reported, as a fraction of the picture's short edge.
 		double min_face_edge = 0.03;
 	};
 
-	// The detector. One holds the buffers its calls reuse, so it serves one thread at a time; every detector shares
-	// the network's weights, read once, on the first detection, and never changed.
+	// The detector. Made in any thread; a detector moved from is as one newly made.
 	class face_detector
 	{
 	public:
@@ -67,8 +72,9 @@ namespace libmug
 		face_detector& operator=(face_detector&&) noexcept;
 
 		// The faces in a picture, of a box overlapping another's by more than 45% of their union only the more
-		// confident. None for an invalid view.
-		face_set detect(const image_view& image, const detect_options& options = {});
+		// confident; none found is a face_set with no faces. Fails with invalid_view for a view that is not valid(),
+		// and damaged_model for a build whose compiled-in network cannot be read.
+		result<face_set> detect(const image_view& image, const detect_options& options = {});
 
 		struct state;
 
@@ -85,6 +91,7 @@ namespace libmug
 
 	// The similarity - rotation, one scale and translation - fitted by least squares to carry five upright landmarks
 	// onto the template SFace was trained with, in its 112-pixel crop, as FaceRecognizerSF fits it: a frame in which
-	// every face's eyes, nose and mouth sit in about the same place. None for landmarks that all coincide.
-	std::optional<affine> template_fit(const landmarks& marks);
+	// every face's eyes, nose and mouth sit in about the same place. Fails with degenerate for landmarks that all
+	// coincide.
+	result<affine> template_fit(const landmarks& marks);
 }

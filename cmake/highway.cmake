@@ -1,7 +1,8 @@
-# Highway, which libmug's kernels are written over. A consumer that already builds it names its target in
-# LIBMUG_HIGHWAY_TARGET - Diffractor names libfiles::highway - so an application links one copy. Otherwise it
-# is fetched at its pin (cmake/dd-dependencies.json) and the sources run-time dispatch needs are built here as
-# libmug::highway. Either way LIBMUG_HIGHWAY is the target to link. CMakeLists.txt includes this.
+# Highway, which libmug's kernels are written over. A consumer that already builds it can name its target in
+# LIBMUG_HIGHWAY_TARGET so an application links one copy; when LIBMUG_HIGHWAY_TARGET is empty and libfiles::highway
+# already exists in the build, libmug reuses it automatically. Otherwise Highway is fetched at its pin
+# (cmake/dd-dependencies.json) and the sources run-time dispatch needs are built here as libmug::highway. Either way
+# LIBMUG_HIGHWAY is the target to link. CMakeLists.txt includes this.
 
 include_guard(GLOBAL)
 
@@ -16,9 +17,13 @@ if(LIBMUG_HIGHWAY_TARGET)
 
     set(LIBMUG_HIGHWAY ${LIBMUG_HIGHWAY_TARGET})
     return()
+elseif(TARGET libfiles::highway)
+    message(STATUS "libmug: reusing existing Highway target libfiles::highway")
+    set(LIBMUG_HIGHWAY libfiles::highway)
+    return()
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/../.dd/dependencies.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/dependencies.cmake")
 
 dd_dependency_arguments("${CMAKE_CURRENT_LIST_DIR}/dd-dependencies.json" highway _libmug_highway_acquisition)
 FetchContent_Declare(highway ${_libmug_highway_acquisition} SOURCE_SUBDIR "no-cmake-project")

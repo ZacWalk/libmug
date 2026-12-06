@@ -4,7 +4,7 @@
 # from upstream's sources, unmodified. CMakeLists.txt includes this; models.cmake has fetched libfacedetection.
 
 include_guard(GLOBAL)
-include("${CMAKE_CURRENT_LIST_DIR}/../.dd/dependencies.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/dependencies.cmake")
 
 dd_dependency_arguments("${CMAKE_CURRENT_LIST_DIR}/dd-dependencies.json" stb _libmug_stb_acquisition)
 FetchContent_Declare(stb ${_libmug_stb_acquisition} SOURCE_SUBDIR "no-cmake-project")

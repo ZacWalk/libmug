@@ -8,7 +8,7 @@ headers in `include/libmug/` own the exact contracts; each source file's opening
 
 ## Non-negotiables
 
-- **Standard C++20 and Highway only.** No OS header, application type or other
+- **Standard C++23 and Highway only.** No OS header, application type or other
   library in the public API. Pixels arrive through an `image_view` the caller
   fills, so it builds on Windows and Linux, for x64, x86 and ARM64.
 - **Read pixels where they lie.** Never copy, convert or turn a whole picture:

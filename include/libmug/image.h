@@ -6,9 +6,9 @@
 // blue, green and red, NV12 or one plane of luma, with the orientation it is shown in; points, rectangles and affine
 // maps; where a picture's stored pixels are shown; and the plane of luminance the detector reads.
 //
-// The view is the one libfiles' image_view is: the same members in the same order and of the same types - the format
-// and orientation each library's own type, numbered alike - so a picture libfiles decoded, or any surface that hands
-// out a view of that shape, is read by copying its members, casting the format and orientation.
+// The view shares its member names and numbering with libfiles::image_view and libdesktop's core::surface_view, so
+// conversion between them is member-wise only (never reinterpret_cast: orientation is uint8_t-backed here versus
+// uint16_t in libfiles, and core::surface_view carries extra planar colour fields).
 //
 // Lifetime: a view borrows. libmug reads its pixels during a call and keeps nothing of them after it returns;
 // nothing a call answers points into them.
@@ -63,6 +63,10 @@ namespace libmug
 
 	// Pixels the caller owns, read and never written: height rows of width pixels, stride bytes apart, as stored -
 	// not turned by their orientation.
+	//
+	// Conversion between libmug::image_view, libfiles::image_view and libdesktop's core::surface_view is member-wise
+	// only - never reinterpret_cast. The layouts differ: orientation is uint8_t-backed here versus uint16_t in
+	// libfiles::image_view, and core::surface_view carries extra trailing planar colour fields.
 	struct image_view
 	{
 		const std::uint8_t* pixels = nullptr;

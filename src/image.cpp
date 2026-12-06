@@ -41,7 +41,8 @@ namespace libmug
 		case pixel_format::nv12:
 		{
 			const auto planes = detail::with_chroma(*this);
-			return stride >= width && planes.chroma && planes.chroma_stride >= ((width + 1) / 2) * 2;
+			const auto min_chroma_stride = ((static_cast<std::ptrdiff_t>(width) + 1) / 2) * 2;
+			return stride >= width && planes.chroma && planes.chroma_stride >= min_chroma_stride;
 		}
 		}
 
@@ -50,18 +51,35 @@ namespace libmug
 
 	image_view image_view::part(int x, int y, int part_width, int part_height) const noexcept
 	{
-		if (format == pixel_format::nv12)
+		if (width <= 0 || height <= 0)
 		{
-			part_width += x & 1;
-			part_height += y & 1;
-			x &= ~1;
-			y &= ~1;
+			image_view empty = *this;
+			empty.pixels = nullptr;
+			empty.chroma = nullptr;
+			empty.width = 0;
+			empty.height = 0;
+			return empty;
 		}
 
-		const auto left = std::clamp(x, 0, width);
-		const auto top = std::clamp(y, 0, height);
-		const auto right = std::clamp(x + part_width, left, width);
-		const auto bottom = std::clamp(y + part_height, top, height);
+		auto lx = static_cast<std::int64_t>(x);
+		auto ly = static_cast<std::int64_t>(y);
+		auto lw = static_cast<std::int64_t>(part_width);
+		auto lh = static_cast<std::int64_t>(part_height);
+
+		if (format == pixel_format::nv12)
+		{
+			lw += lx & 1;
+			lh += ly & 1;
+			lx &= ~std::int64_t{1};
+			ly &= ~std::int64_t{1};
+		}
+
+		const auto max_w = static_cast<std::int64_t>(width);
+		const auto max_h = static_cast<std::int64_t>(height);
+		const auto left = static_cast<int>(std::clamp<std::int64_t>(lx, 0, max_w));
+		const auto top = static_cast<int>(std::clamp<std::int64_t>(ly, 0, max_h));
+		const auto right = static_cast<int>(std::clamp<std::int64_t>(lx + lw, left, max_w));
+		const auto bottom = static_cast<int>(std::clamp<std::int64_t>(ly + lh, top, max_h));
 
 		// The chroma plane is named before the picture is cut: one that followed the whole picture's luma does not
 		// follow the part's.
@@ -250,7 +268,7 @@ namespace libmug
 
 			for (auto y = 0; y < height; ++y)
 			{
-				std::fill(accumulated.begin(), accumulated.end(), std::uint16_t{0});
+				std::ranges::fill(accumulated, std::uint16_t{0});
 				const auto& rows = vertical[static_cast<std::size_t>(y)];
 
 				for (std::size_t k = 0; k < rows.weights.size(); ++k)

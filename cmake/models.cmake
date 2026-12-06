@@ -5,7 +5,7 @@
 # this.
 
 include_guard(GLOBAL)
-include("${CMAKE_CURRENT_LIST_DIR}/../.dd/dependencies.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/dependencies.cmake")
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 

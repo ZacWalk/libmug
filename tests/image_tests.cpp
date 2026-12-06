@@ -11,7 +11,9 @@
 #include "pictures.h"
 #include "test.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -141,8 +143,8 @@ TEST("Should read limited range luma at full range")
 
 		auto nv12 = pictures::as_nv12(packed);
 		nv12.limited_range = true;
-		std::fill(nv12.pixels.begin(), nv12.pixels.end(), static_cast<std::uint8_t>(16 + (value * 219 + 127) / 255));
-		std::fill(nv12.chroma.begin(), nv12.chroma.end(), std::uint8_t{128});
+		std::ranges::fill(nv12.pixels, static_cast<std::uint8_t>(16 + (value * 219 + 127) / 255));
+		std::ranges::fill(nv12.chroma, std::uint8_t{128});
 
 		std::vector<std::uint8_t> from_packed;
 		std::vector<std::uint8_t> from_limited;
@@ -251,4 +253,25 @@ TEST("Should view part of a picture, NV12 from even coordinates")
 	CHECK_EQ(gray.view().part(8, 6, 10, 10).width, 2);
 	CHECK(!gray.view().part(10, 0, 4, 4).valid());
 	CHECK(!gray.view().part(-6, 0, 4, 4).valid());
+
+	// Extreme coordinates and dimensions must not overflow signed 32-bit arithmetic.
+	const auto huge = gray.view().part(4, 3, std::numeric_limits<int>::max(), std::numeric_limits<int>::max());
+	CHECK(huge.valid());
+	CHECK_EQ(huge.width, 6);
+	CHECK_EQ(huge.height, 5);
+
+	const auto huge_nv12 = nv12.view().part(3, 3, std::numeric_limits<int>::max(), std::numeric_limits<int>::max());
+	CHECK(huge_nv12.valid());
+	CHECK_EQ(huge_nv12.width, 8);
+	CHECK_EQ(huge_nv12.height, 6);
+
+	CHECK(!gray.view().part(std::numeric_limits<int>::min(), 0, std::numeric_limits<int>::min(), 4).valid());
+
+	image_view huge_width{};
+	huge_width.pixels = gray.pixels.data();
+	huge_width.width = std::numeric_limits<int>::max();
+	huge_width.height = 2;
+	huge_width.stride = 10;
+	huge_width.format = pixel_format::nv12;
+	CHECK(!huge_width.valid());
 }

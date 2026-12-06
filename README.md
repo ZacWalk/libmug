@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ZacWalk/libmug/actions/workflows/ci.yml/badge.svg)](https://github.com/ZacWalk/libmug/actions/workflows/ci.yml)
 
-A C++20 library that finds the faces in a picture and makes each a vector that
+A C++23 library that finds the faces in a picture and makes each a vector that
 two faces of one person share. It reads pixels an application has already
 decoded - packed blue, green and red, NV12, or one plane of luma - where they
 lie, and runs two networks on its own SIMD kernels: YuNet, libfacedetection's
@@ -28,7 +28,8 @@ faces alone in each webcam frame.
 
 ```cmake
 include(FetchContent)
-set(LIBMUG_HIGHWAY_TARGET libfiles::highway)   # optional: the application's own Highway
+# Optional: set LIBMUG_HIGHWAY_TARGET to link an existing Highway target;
+# libfiles::highway is reused automatically when already defined in the build.
 FetchContent_Declare(libmug
     GIT_REPOSITORY https://github.com/ZacWalk/libmug.git
     GIT_TAG        <commit>)
@@ -65,11 +66,12 @@ local checkout in place of the pin; the CRT is the consumer's choice.
 
 ## Building and testing
 
-MSVC on Windows and GCC on Linux, for x64, x86 and ARM64. The vendored
-[dd](https://github.com/ZacWalk/dd) builds and tests x64:
+MSVC on Windows, GCC on Linux and Clang on macOS, for x64, x86 and ARM64. The
+repo's `dd` wrappers (`.\dd.ps1` on Windows, `./dd` on Linux/macOS) drive CMake
+and CTest through `CMakePresets.json`:
 
 ```pwsh
-.\dd.ps1 build            # Debug and Release
+.\dd.ps1 build            # Debug and Release (./dd build on Linux/macOS)
 .\dd.ps1 test             # the libmug suite in both
 ```
 
@@ -88,8 +90,7 @@ option.
 
 ## Licence
 
-MIT; see [LICENSE](LICENSE). So is the vendored dd build driver (`dd.ps1`,
-`.dd/`).
+MIT; see [LICENSE](LICENSE).
 
 A program that links libmug carries both networks' weights and their licences,
 whose texts are in [licences](licences); anyone distributing it must include

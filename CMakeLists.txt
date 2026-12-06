@@ -19,13 +19,34 @@ option(LIBMUG_OPTIMIZE "Compile libmug for speed in every configuration, whateve
 # that only finds faces turns it off and builds detection alone - the detector, the image views and the template fit.
 option(LIBMUG_RECOGNITION "Build recognition - SFace's weights and the embedder - as well as detection" ON)
 
+# Release and RelWithDebInfo are compiled for speed with full inlining. CMake's MSVC RelWithDebInfo downgrades
+# /O2's implied /Ob2 to /Ob1, which limits inlining to functions marked inline; replace /Ob1 with /Ob2 rather than
+# appending (which triggers D9025) for C and C++ before any library is added.
+if(MSVC)
+    foreach(_libmug_lang IN ITEMS C CXX)
+        if(DEFINED CMAKE_${_libmug_lang}_FLAGS_RELWITHDEBINFO)
+            string(REGEX REPLACE "(^| )/Ob1( |$)" "\\1/Ob2\\2"
+                CMAKE_${_libmug_lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${_libmug_lang}_FLAGS_RELWITHDEBINFO}")
+        endif()
+    endforeach()
+endif()
+
 if(LIBMUG_OPTIMIZE)
     if(MSVC)
-        string(REGEX REPLACE "/RTC[1csu]+|/Od|/Ob0" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+        string(REGEX REPLACE "/RTC[1csu]+|/Od|/Ob[01]" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
         string(APPEND CMAKE_CXX_FLAGS_DEBUG " /O2")
+        if(NOT CMAKE_CXX_FLAGS_DEBUG MATCHES "(^| )/Ob2( |$)")
+            string(APPEND CMAKE_CXX_FLAGS_DEBUG " /Ob2")
+        endif()
         set(CMAKE_MSVC_RUNTIME_CHECKS "")
         foreach(_libmug_config RELEASE MINSIZEREL RELWITHDEBINFO)
-            string(REGEX REPLACE "/O[1s]" "/O2" CMAKE_CXX_FLAGS_${_libmug_config} "${CMAKE_CXX_FLAGS_${_libmug_config}}")
+            string(REGEX REPLACE "(^| )/O[1s]( |$)" "\\1/O2\\2"
+                CMAKE_CXX_FLAGS_${_libmug_config} "${CMAKE_CXX_FLAGS_${_libmug_config}}")
+            string(REGEX REPLACE "(^| )/Ob[01]( |$)" "\\1/Ob2\\2"
+                CMAKE_CXX_FLAGS_${_libmug_config} "${CMAKE_CXX_FLAGS_${_libmug_config}}")
+            if(NOT CMAKE_CXX_FLAGS_${_libmug_config} MATCHES "(^| )/Ob2( |$)")
+                string(APPEND CMAKE_CXX_FLAGS_${_libmug_config} " /Ob2")
+            endif()
         endforeach()
 
         # Whole-program optimisation, which a consumer may ask of every target, in either of CMake's two ways.
@@ -35,8 +56,14 @@ if(LIBMUG_OPTIMIZE)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
     else()
         string(APPEND CMAKE_CXX_FLAGS_DEBUG " -O2")
-        foreach(_libmug_config RELEASE MINSIZEREL RELWITHDEBINFO)
-            string(REGEX REPLACE "-O[sz]" "-O2" CMAKE_CXX_FLAGS_${_libmug_config} "${CMAKE_CXX_FLAGS_${_libmug_config}}")
+        string(REGEX REPLACE "(^| )-O[012sz]( |$)" "\\1-O3\\2"
+            CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+        if(NOT CMAKE_CXX_FLAGS_RELEASE MATCHES "(^| )-O3( |$)")
+            string(APPEND CMAKE_CXX_FLAGS_RELEASE " -O3")
+        endif()
+        foreach(_libmug_config MINSIZEREL RELWITHDEBINFO)
+            string(REGEX REPLACE "(^| )-O[sz]( |$)" "\\1-O2\\2"
+                CMAKE_CXX_FLAGS_${_libmug_config} "${CMAKE_CXX_FLAGS_${_libmug_config}}")
         endforeach()
     endif()
 endif()
@@ -70,7 +97,7 @@ if(LIBMUG_RECOGNITION)
     target_sources(libmug PRIVATE include/libmug/embed.h src/embed.cpp)
 endif()
 
-target_compile_features(libmug PUBLIC cxx_std_20)
+target_compile_features(libmug PUBLIC cxx_std_23)
 target_include_directories(libmug PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/include")
 # Highway's foreach_target.h includes kernels.cpp again by the name HWY_TARGET_INCLUDE gives, which a compiler finds
 # through the include path, not beside the file.

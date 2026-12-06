@@ -2,5 +2,4 @@ build/
 tmp/
 .vs/
 __pycache__/
-/.dd/state/
 *.dd-backup-*

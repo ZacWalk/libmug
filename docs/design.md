@@ -23,13 +23,14 @@ pointer, a size and a stride, never a copy.
   stored turn changes neither what is found nor any vector, to rounding.
 - **Parts.** `image_view::part` views part of a picture in place, keeping its
   orientation; for NV12 it starts on even coordinates, as its chroma needs.
-- **Shared with libfiles.** The view is libfiles' `image_view`, member for
-  member - `pixels`, `stride`, `width`, `height`, `format`, `limited_range`,
-  `orientation`, `chroma`, `chroma_stride` - of the same types but for the
-  format and the orientation, each library's own and numbered alike (`bgrx8` 0,
-  `nv12` 1, `bgra8` 2, `gray8` 5, EXIF's orientations 1 to 8). A picture
-  libfiles decoded, or an application's surface that hands out a view of that
-  shape, is read by copying members; neither library depends on the other.
+- **Shared with libfiles.** The view shares its members and numbering with
+  `libfiles::image_view` and libdesktop's `core::surface_view` - `pixels`,
+  `stride`, `width`, `height`, `format`, `limited_range`, `orientation`,
+  `chroma`, `chroma_stride` (`bgrx8` 0, `nv12` 1, `bgra8` 2, `gray8` 5, EXIF's
+  orientations 1 to 8). Conversion between them is member-wise only, never via
+  `reinterpret_cast`: `orientation` is `uint8_t`-backed here versus `uint16_t`
+  in `libfiles`, and `core::surface_view` carries extra planar colour fields.
+  Neither library depends on the other.
 - **Geometry.** `point` and `rect` are laid out as libdesktop's `pointd` and
   `rectd`, `extent` as its `sizei`, so each converts by copying members in
   order; `affine` lists its six numbers by rows, as OpenCV does.
@@ -252,7 +253,7 @@ The networks' weights add 7.1 MB to a binary.
 
 | Option | Default | What it does |
 |---|---|---|
-| `LIBMUG_HIGHWAY_TARGET` | empty | A Highway target the consumer already builds, linked instead of fetching Highway, so an application has one copy |
+| `LIBMUG_HIGHWAY_TARGET` | empty | A Highway target the consumer already builds, linked instead of fetching Highway, so an application has one copy. When left empty, `libfiles::highway` is reused automatically if that target already exists in the build |
 | `LIBMUG_OPTIMIZE` | `ON` | Compiles libmug's own targets for speed in every configuration, as [the kernels](#the-kernels) need |
 | `LIBMUG_RECOGNITION` | `ON` | Fetches and converts SFace and compiles the embedder. Off, libmug finds faces and fits them to the template, and never downloads SFace |
 | `FETCHCONTENT_SOURCE_DIR_SFACE` | empty | A folder holding `face_recognition_sface_2021dec.onnx`, used instead of downloading it |
